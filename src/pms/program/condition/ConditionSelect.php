@@ -12,25 +12,6 @@ use think\facade\Db;
 /** 将 super-condition 表达式转换为目标表查询并执行。 */
 class ConditionSelect
 {
-    private const CALLBACKS = [
-        '=' => 'callableEqual',
-        '!=' => 'callableNotEqual',
-        '>' => 'callableGreaterThan',
-        '>=' => 'callableGreaterThanOrEqual',
-        '<' => 'callableLessThan',
-        '<=' => 'callableLessThanOrEqual',
-        'contains' => 'callableContains',
-        'not-contains' => 'callableNotContains',
-        'contains-all' => 'callableContainsAll',
-        'text-contains' => 'callableTextContains',
-        'text-not-contains' => 'callableTextNotContains',
-        'between' => 'callableBetween',
-        'is-empty' => 'callableIsEmpty',
-        'is-not-empty' => 'callableIsNotEmpty',
-        'is-null' => 'callableIsNull',
-        'is-not-null' => 'callableIsNotNull',
-    ];
-
     /** @var array<string, ConditionModelInterface> 按表达式的 item 注册条件项。 */
     private array $conditions = [];
 
@@ -46,38 +27,7 @@ class ConditionSelect
      */
     public function setExpression(array|string $expression): static
     {
-        if (is_string($expression)) {
-            $expression = json_decode($expression, true, flags: JSON_THROW_ON_ERROR);
-        }
-
-        $groups = $expression['groups'] ?? null;
-        if (($expression['logic'] ?? null) !== 'or' || !is_array($groups) || !array_is_list($groups)) {
-            throw new InvalidArgumentException('条件表达式需要使用 or 连接 groups 列表。');
-        }
-
-        $allowedLogic = count($groups) > 1 ? ['and'] : ['and', 'or'];
-        foreach ($groups as $groupIndex => $group) {
-            $rules = $group['rules'] ?? null;
-            if (!in_array($group['logic'] ?? null, $allowedLogic, true) || !is_array($rules) || !array_is_list($rules)) {
-                throw new InvalidArgumentException("条件组 {$groupIndex} 需要有效的逻辑和 rules 列表。");
-            }
-
-            foreach ($rules as $ruleIndex => $rule) {
-                $item = $rule['item'] ?? null;
-                $operator = $rule['operator'] ?? null;
-                $subItem = $rule['subItem'] ?? null;
-
-                if (!is_string($item) || $item === '' || ($subItem !== null && !is_string($subItem))) {
-                    throw new InvalidArgumentException("条件组 {$groupIndex} 的第 {$ruleIndex} 条规则需要有效的查询项。");
-                }
-
-                if (!is_string($operator) || !isset(self::CALLBACKS[$operator])) {
-                    throw new InvalidArgumentException("条件组 {$groupIndex} 的第 {$ruleIndex} 条规则使用了未知的操作符。");
-                }
-            }
-        }
-
-        $this->groups = $groups;
+        $this->groups = ConditionExpression::validate($expression)['groups'];
 
         return $this;
     }
@@ -169,7 +119,7 @@ class ConditionSelect
             foreach ($group['rules'] as $rule) {
                 $item = $rule['item'];
                 $model = $this->conditions[$item] ?? throw new InvalidArgumentException("查询项未注册：{$item}");
-                $callback = self::CALLBACKS[$rule['operator']];
+                $callback = ConditionExpression::OPERATORS[$rule['operator']];
                 $predicate = $model->{$callback}($rule['value'] ?? null, $item, $rule['subItem'] ?? null);
                 if ($predicate !== null) {
                     $predicates[] = $predicate;
